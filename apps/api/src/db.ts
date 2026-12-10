@@ -13,11 +13,11 @@ pool.on('error', (err: Error) => {
   console.error('[db] unexpected pool error:', err.message);
 });
 
-export async function query(text: string, params?: unknown[]): Promise<unknown> {
+export async function query(text: string, params?: unknown[]): Promise<{ rows: unknown[]; rowCount: number | null }> {
   const start = Date.now();
   try {
     const result = await pool.query(text, params);
-    return result.rows;
+    return { rows: result.rows, rowCount: result.rowCount };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`[db] query error: ${message}`);

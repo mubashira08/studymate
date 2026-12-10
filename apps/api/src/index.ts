@@ -4,6 +4,7 @@ import { env } from './env';
 import { pool } from './db';
 import { errorHandler } from './middleware/errorHandler';
 import { notFound } from './middleware/notFound';
+import { startJobs, stopJobs } from './cron';
 
 const app = express();
 
@@ -28,10 +29,12 @@ app.use(errorHandler);
 
 const server = app.listen(env.PORT, () => {
   console.log(`[api] listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
+  startJobs();
 });
 
 function shutdown(signal: string): void {
   console.log(`[api] ${signal} received, shutting down gracefully`);
+  stopJobs();
   server.close(async () => {
     try {
       await pool.end();
