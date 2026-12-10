@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "builds": [
+    { "src": "apps/web/**", "use": "@vercel/static-build", "config": { "distDir": "apps/web/dist" } }
+  ],
+  "routes": [
+    { "src": "/sw.js", "headers": { "Service-Worker-Allowed": "/" }, "dest": "/sw.js" },
+    { "src": "/workbox-.*\\.js", "headers": { "Service-Worker-Allowed": "/" } },
+    { "src": "/assets/.*", "headers": { "cache-control": "public, max-age=31536000, immutable" } },
+    { "src": "/(.*\\.(js|css|png|svg|ico|webmanifest))", "dest": "/$1" },
+    { "src": "/(.*)", "dest": "/index.html" }
+  ],
+  "cleanUrls": true,
+  "trailingSlash": false
+}
