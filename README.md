@@ -46,7 +46,6 @@ npm run build
 ```
 
 ## Build order
-
 | Phase | Scope | Status |
 |-------|-------|--------|
 | 1 | PWA skeleton, install banner, Vercel deploy | in progress |
