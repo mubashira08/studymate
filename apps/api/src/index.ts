@@ -12,6 +12,7 @@ import usersRoutes from './routes/users';
 import poolRoutes from './routes/pool';
 import matchRequestRoutes from './routes/match-requests';
 import sessionRoutes from './routes/sessions';
+import focusTimerRoutes from './routes/focus-timers';
 
 const app = express();
 
@@ -48,6 +49,9 @@ app.use('/match-requests', matchRequestRoutes);
 
 // Sessions
 app.use('/sessions', sessionRoutes);
+
+// Focus timers
+app.use('/focus-timers', focusTimerRoutes);
 
 // 404
 app.use(notFound);
