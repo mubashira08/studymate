@@ -5,6 +5,7 @@ import { pool } from './db';
 import { errorHandler } from './middleware/errorHandler';
 import { notFound } from './middleware/notFound';
 import { startJobs, stopJobs } from './cron';
+import authRoutes from './routes/auth';
 
 const app = express();
 
@@ -20,6 +21,9 @@ app.get('/health', async (_req, res) => {
     return res.status(503).json({ ok: false, db: 'down' });
   }
 });
+
+// Auth routes
+app.use('/auth', authRoutes);
 
 // 404
 app.use(notFound);
