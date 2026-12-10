@@ -1,0 +1,16 @@
+{
+  "name": "studymate",
+  "private": true,
+  "version": "0.0.0",
+  "description": "StudyMate - college study-partner matching PWA",
+  "workspaces": ["apps/*"],
+  "engines": {
+    "node": ">=20.11.0"
+  },
+  "scripts": {
+    "dev:web": "npm run dev --workspace apps/web",
+    "dev:api": "npm run dev --workspace apps/api",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  }
+}
