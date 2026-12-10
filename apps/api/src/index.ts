@@ -11,6 +11,7 @@ import preferencesRoutes from './routes/preferences';
 import usersRoutes from './routes/users';
 import poolRoutes from './routes/pool';
 import matchRequestRoutes from './routes/match-requests';
+import sessionRoutes from './routes/sessions';
 
 const app = express();
 
@@ -44,6 +45,9 @@ app.use('/pool', poolRoutes);
 
 // Match requests
 app.use('/match-requests', matchRequestRoutes);
+
+// Sessions
+app.use('/sessions', sessionRoutes);
 
 // 404
 app.use(notFound);
