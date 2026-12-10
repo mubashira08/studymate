@@ -12,6 +12,7 @@ import {
   MAX_ATTEMPTS,
   OTP_TTL_MS,
 } from '../services/otp';
+import { requireAuth, type AuthRequest } from '../middleware/requireAuth';
 import { sendOTP } from '../services/resend';
 import {
   signAccessToken,
@@ -310,6 +311,127 @@ router.post(
       refreshToken: newRefreshToken,
       success: true,
     });
+  }
+);
+
+router.get(
+  '/me',
+  requireAuth,
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const meResult = await query(
+        `SELECT id, email, email_verified_at, full_name, department, graduation_year,
+                gender, bio, is_active, account_status, onboarding_completed_at, created_at, updated_at
+         FROM users WHERE id = $1`,
+        [req.userId]
+      );
+      const rows = meResult.rows as Array<{
+        id: string;
+        email: string;
+        email_verified_at: Date | null;
+        full_name: string;
+        department: string;
+        graduation_year: number;
+        gender: string | null;
+        bio: string | null;
+        is_active: boolean;
+        account_status: string;
+        onboarding_completed_at: Date | null;
+        created_at: Date;
+        updated_at: Date;
+      }>;
+
+      if (rows.length === 0) {
+        res.status(404).json({ error: 'User not found', success: false });
+        return;
+      }
+
+      res.json({ user: rows[0], success: true });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error('[auth/me]', message);
+      res.status(500).json({ error: 'Failed to fetch profile', success: false });
+    }
+  }
+);
+
+router.patch(
+  '/me',
+  requireAuth,
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    const { full_name, department, graduation_year, gender, bio } = req.body as {
+      full_name?: string;
+      department?: string;
+      graduation_year?: number;
+      gender?: string;
+      bio?: string;
+    };
+
+    const updates: string[] = [];
+    const values: unknown[] = [];
+    let paramIndex = 1;
+
+    if (full_name !== undefined) {
+      updates.push(`full_name = $${paramIndex++}`);
+      values.push(full_name);
+    }
+    if (department !== undefined) {
+      updates.push(`department = $${paramIndex++}`);
+      values.push(department);
+    }
+    if (graduation_year !== undefined) {
+      updates.push(`graduation_year = $${paramIndex++}`);
+      values.push(graduation_year);
+    }
+    if (gender !== undefined) {
+      updates.push(`gender = $${paramIndex++}`);
+      values.push(gender);
+    }
+    if (bio !== undefined) {
+      updates.push(`bio = $${paramIndex++}`);
+      values.push(bio);
+    }
+
+    if (updates.length === 0) {
+      res.status(400).json({ error: 'No fields to update', success: false });
+      return;
+    }
+
+    updates.push(`updated_at = now()`);
+    values.push(req.userId);
+
+    try {
+      await query(
+        `UPDATE users SET ${updates.join(', ')} WHERE id = $${paramIndex}`,
+        values
+      );
+
+      const meResult2 = await query(
+        `SELECT id, email, full_name, department, graduation_year, gender, bio,
+                is_active, account_status, onboarding_completed_at, updated_at
+         FROM users WHERE id = $1`,
+        [req.userId]
+      );
+      const rows = meResult2.rows as Array<{
+        id: string;
+        email: string;
+        full_name: string;
+        department: string;
+        graduation_year: number;
+        gender: string | null;
+        bio: string | null;
+        is_active: boolean;
+        account_status: string;
+        onboarding_completed_at: Date | null;
+        updated_at: Date;
+      }>;
+
+      res.json({ user: rows[0], success: true });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error('[auth/me PATCH]', message);
+      res.status(500).json({ error: 'Failed to update profile', success: false });
+    }
   }
 );
 

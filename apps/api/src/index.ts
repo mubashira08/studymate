@@ -6,6 +6,7 @@ import { errorHandler } from './middleware/errorHandler';
 import { notFound } from './middleware/notFound';
 import { startJobs, stopJobs } from './cron';
 import authRoutes from './routes/auth';
+import locationsRoutes from './routes/locations';
 
 const app = express();
 
@@ -24,6 +25,9 @@ app.get('/health', async (_req, res) => {
 
 // Auth routes
 app.use('/auth', authRoutes);
+
+// Locations
+app.use('/locations', locationsRoutes);
 
 // 404
 app.use(notFound);
