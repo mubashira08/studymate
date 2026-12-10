@@ -3,6 +3,7 @@ import { AuthProvider } from './auth/AuthContext';
 import { Login } from './pages/Login';
 import { Onboarding } from './pages/Onboarding';
 import { MainPage } from './pages/MainPage';
+import { SessionScreen } from './pages/SessionScreen';
 
 export default function App() {
   const [path, setPath] = useState(() => window.location.pathname);
@@ -19,6 +20,8 @@ export default function App() {
         <Login />
       ) : path === '/onboarding' ? (
         <Onboarding />
+      ) : path.startsWith('/session/') ? (
+        <SessionScreen sessionId={path.slice('/session/'.length)} />
       ) : (
         <MainPage />
       )}
