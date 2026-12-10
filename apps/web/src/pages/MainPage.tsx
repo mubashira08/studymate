@@ -3,6 +3,7 @@ import { useAuth } from '../auth/AuthContext';
 import { apiRequest } from '../services/api';
 import { ActiveSwitch } from '../components/ActiveSwitch';
 import { PoolCard } from '../components/PoolCard';
+import { RequestStrip } from '../components/RequestStrip';
 import { InstallBanner } from '../components/InstallBanner';
 
 interface PoolUser {
@@ -174,61 +175,11 @@ export function MainPage() {
           </button>
         </div>
 
-        {/* Pending requests strip */}
-        {(outgoing.length > 0 || incoming.length > 0) && (
-          <div className="bg-white rounded-2xl p-5 shadow-sm mb-6 border border-slate-200">
-            <h3 className="text-lg font-bold mb-4">Pending requests</h3>
-            {outgoing.length > 0 && (
-              <div className="mb-4">
-                <h4 className="text-sm font-semibold text-slate-700 mb-2">Outgoing (waiting for response)</h4>
-                <div className="space-y-2">
-                  {outgoing.map((r) => (
-                    <div key={r.id} className="flex items-center justify-between p-2 bg-slate-50 rounded-lg">
-                      <div>
-                        <span className="text-sm font-medium">{r.full_name}</span>
-                        <br />
-                        <span className="text-xs text-slate-500">{r.department} • Class of {r.graduation_year}</span>
-                      </div>
-                      <span className="text-xs text-amber-600 font-medium">
-                        Waiting…
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-            {incoming.length > 0 && (
-              <div>
-                <h4 className="text-sm font-semibold text-slate-700 mb-2">Incoming</h4>
-                <div className="space-y-2">
-                  {incoming.map((r) => (
-                    <div key={r.id} className="flex items-center justify-between p-2 bg-slate-50 rounded-lg">
-                      <div>
-                        <span className="text-sm font-medium">{r.full_name}</span>
-                        <br />
-                        <span className="text-xs text-slate-500">{r.department} • Class of {r.graduation_year}</span>
-                      </div>
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => alert(`Accepted ${r.full_name}`)}
-                          className="text-xs bg-green-100 text-green-700 px-2 py-1 rounded hover:bg-green-200"
-                        >
-                          Accept
-                        </button>
-                        <button
-                          onClick={() => alert(`Declined ${r.full_name}`)}
-                          className="text-xs bg-red-100 text-red-700 px-2 py-1 rounded hover:bg-red-200"
-                        >
-                          Decline
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+        <RequestStrip
+          outgoing={outgoing}
+          incoming={incoming}
+          onRefresh={fetchPending}
+        />
 
         {/* Pool cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
