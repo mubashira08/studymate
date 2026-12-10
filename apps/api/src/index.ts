@@ -1,0 +1,47 @@
+import 'dotenv/config';
+import express from 'express';
+import { env } from './env';
+import { pool } from './db';
+import { errorHandler } from './middleware/errorHandler';
+import { notFound } from './middleware/notFound';
+
+const app = express();
+
+app.use(express.json());
+
+// Health check — verifies DB is up
+app.get('/health', async (_req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    return res.json({ ok: true, db: 'up' });
+  } catch (err) {
+    console.error('[health] db check failed:', err);
+    return res.status(503).json({ ok: false, db: 'down' });
+  }
+});
+
+// 404
+app.use(notFound);
+
+// Error handler (must be last)
+app.use(errorHandler);
+
+const server = app.listen(env.PORT, () => {
+  console.log(`[api] listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
+});
+
+function shutdown(signal: string): void {
+  console.log(`[api] ${signal} received, shutting down gracefully`);
+  server.close(async () => {
+    try {
+      await pool.end();
+      console.log('[api] database pool closed');
+    } catch (err) {
+      console.error('[api] error closing pool:', err);
+    }
+    process.exit(0);
+  });
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
