@@ -10,6 +10,7 @@ import locationsRoutes from './routes/locations';
 import preferencesRoutes from './routes/preferences';
 import usersRoutes from './routes/users';
 import poolRoutes from './routes/pool';
+import matchRequestRoutes from './routes/match-requests';
 
 const app = express();
 
@@ -40,6 +41,9 @@ app.use('/users', usersRoutes);
 
 // Pool
 app.use('/pool', poolRoutes);
+
+// Match requests
+app.use('/match-requests', matchRequestRoutes);
 
 // 404
 app.use(notFound);
