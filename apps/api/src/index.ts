@@ -8,6 +8,8 @@ import { startJobs, stopJobs } from './cron';
 import authRoutes from './routes/auth';
 import locationsRoutes from './routes/locations';
 import preferencesRoutes from './routes/preferences';
+import usersRoutes from './routes/users';
+import poolRoutes from './routes/pool';
 
 const app = express();
 
@@ -32,6 +34,12 @@ app.use('/locations', locationsRoutes);
 
 // Preferences
 app.use('/preferences', preferencesRoutes);
+
+// Users
+app.use('/users', usersRoutes);
+
+// Pool
+app.use('/pool', poolRoutes);
 
 // 404
 app.use(notFound);
