@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { Login } from './pages/Login';
+import { Onboarding } from './pages/Onboarding';
 import { InstallBanner } from './components/InstallBanner';
 
 function MainPage() {
@@ -27,21 +28,6 @@ function MainPage() {
   );
 }
 
-function OnboardingPlaceholder() {
-  return (
-    <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center">
-      <h1 className="text-2xl font-bold text-slate-900">Onboarding</h1>
-      <p className="text-slate-500 mt-2">Profile setup coming in Phase 3, Task 15.</p>
-      <button
-        onClick={() => (window.location.href = '/')}
-        className="mt-6 bg-brand-600 text-white px-6 py-2 rounded-lg font-semibold hover:bg-brand-700"
-      >
-        Go to Main Page
-      </button>
-    </div>
-  );
-}
-
 export default function App() {
   const [path, setPath] = useState(() => window.location.pathname);
 
@@ -56,7 +42,7 @@ export default function App() {
       {path === '/login' ? (
         <Login />
       ) : path === '/onboarding' ? (
-        <OnboardingPlaceholder />
+        <Onboarding />
       ) : (
         <MainPage />
       )}

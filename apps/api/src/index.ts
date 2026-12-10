@@ -7,6 +7,7 @@ import { notFound } from './middleware/notFound';
 import { startJobs, stopJobs } from './cron';
 import authRoutes from './routes/auth';
 import locationsRoutes from './routes/locations';
+import preferencesRoutes from './routes/preferences';
 
 const app = express();
 
@@ -28,6 +29,9 @@ app.use('/auth', authRoutes);
 
 // Locations
 app.use('/locations', locationsRoutes);
+
+// Preferences
+app.use('/preferences', preferencesRoutes);
 
 // 404
 app.use(notFound);
