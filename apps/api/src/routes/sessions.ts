@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { requireAuth, type AuthRequest } from '../middleware/requireAuth';
 import { query } from '../db';
+import { recomputeUserScore } from './scores';
 
 const router = Router();
 
@@ -144,6 +145,7 @@ router.post(
            VALUES ($1, 'session_completed', 10, $2)`,
           [p.user_id, id]
         );
+        await recomputeUserScore(p.user_id);
       }
 
       res.json({
