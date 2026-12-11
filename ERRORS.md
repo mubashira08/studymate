@@ -11,6 +11,7 @@ One row per error, newest at the bottom, file + line always included.
 | 6 | 2026-12-10 | T24 | `apps/api/src/routes/scores.ts:32,61` | TS2352 (query result cast), TS2769 (router overload), TS6133 (unused import) | Direct `query()` result cast without `.rows` first, missing `Request` import, unused `recomputeUserScore` import in `index.ts` | Split cast to `result.rows as Array<...>`, imported `Request`, removed unused import | fixed |
 | 7 | 2026-12-10 | T24 | `http://localhost:3457/users/undefined/score` | HTTP 500 `Failed to fetch score` | Non-UUID `:id` param hit Postgres `invalid input syntax for type uuid` | Added UUID regex validation in `scores.ts` (`userScoreRouter`), returns 400 `Invalid user id` | fixed |
 | 8 | 2026-12-10 | T24 (post-commit verify) | `http://localhost:3456/` | ERR_CONNECTION_REFUSED | `Stop-Process node` (used to restart API) also killed the Vite dev server | Restarted both `apps/web` (3456) and `apps/api` (3457); both confirmed HTTP 200 | fixed |
+| 9 | 2026-12-10 | CORS fix (user browser test) | `apps/web/src/pages/Login.tsx:46` | "Something went wrong. Please try again." on Send verification code | API on 3457 sent no CORS headers, so the browser blocked the cross-origin response from 3456 and the fetch threw into the catch block | Added CORS allowlist middleware in `apps/api/src/index.ts` (origin `http://localhost:3456`, OPTIONS → 204); verified preflight + POST return `Access-Control-Allow-Origin` | fixed |
 
 ## Rules
 
