@@ -56,6 +56,46 @@ router.get(
   }
 );
 
+// GET /score/me/events — recent accountability events (score history)
+router.get(
+  '/me/events',
+  requireAuth,
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const eventsResult = await query(
+        `SELECT id, event_type, points_delta, session_id, created_at
+         FROM accountability_events
+         WHERE user_id = $1
+         ORDER BY created_at DESC
+         LIMIT 20`,
+        [req.userId]
+      );
+      const events = eventsResult.rows as Array<{
+        id: string;
+        event_type: string;
+        points_delta: number;
+        session_id: string | null;
+        created_at: Date;
+      }>;
+
+      res.json({
+        events: events.map((e) => ({
+          id: e.id,
+          event_type: e.event_type,
+          points_delta: e.points_delta,
+          session_id: e.session_id,
+          created_at: e.created_at,
+        })),
+        success: true,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error('[score/me/events]', message);
+      res.status(500).json({ error: 'Failed to fetch score history', success: false });
+    }
+  }
+);
+
 // GET /users/:id/score — another user's cached score (public)
 const userScoreRouter = Router();
 userScoreRouter.get(

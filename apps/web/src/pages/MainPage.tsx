@@ -36,6 +36,21 @@ interface PendingRequest {
   created_at: Date;
 }
 
+interface ScoreEvent {
+  id: string;
+  event_type: string;
+  points_delta: number;
+  session_id: string | null;
+  created_at: string;
+}
+
+const EVENT_LABELS: Record<string, string> = {
+  session_completed: 'Session completed',
+  no_show: 'No-show',
+  focus_completed: 'Focus block completed',
+  focus_abandoned: 'Focus block abandoned',
+};
+
 export function MainPage() {
   const { logout } = useAuth();
   const [isActive, setIsActive] = useState(false);
@@ -49,12 +64,14 @@ export function MainPage() {
     reliability: number;
     focus_ratio: number;
   } | null>(null);
+  const [myEvents, setMyEvents] = useState<ScoreEvent[]>([]);
 
   useEffect(() => {
     fetchActive();
     fetchPool();
     fetchPending();
     fetchMyScore();
+    fetchMyEvents();
   }, []);
 
   const fetchActive = async () => {
@@ -111,6 +128,20 @@ export function MainPage() {
       });
     } catch {
       setMyScore(null);
+    }
+  };
+
+  const fetchMyEvents = async () => {
+    try {
+      const res = await apiRequest('/score/me/events');
+      if (!res.ok) {
+        setMyEvents([]);
+        return;
+      }
+      const data = await res.json();
+      setMyEvents(data.events || []);
+    } catch {
+      setMyEvents([]);
     }
   };
 
@@ -241,6 +272,35 @@ export function MainPage() {
             ))
           )}
         </div>
+
+        {/* Score history */}
+        {myEvents.length > 0 && (
+          <div className="mt-8 bg-white rounded-2xl p-6 shadow-sm border border-slate-200">
+            <h3 className="font-bold text-slate-900 mb-4">Recent activity</h3>
+            <ul className="divide-y divide-slate-100">
+              {myEvents.map((ev) => (
+                <li key={ev.id} className="flex items-center justify-between py-3">
+                  <div>
+                    <p className="text-sm font-medium text-slate-700">
+                      {EVENT_LABELS[ev.event_type] ?? ev.event_type}
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      {new Date(ev.created_at).toLocaleString()}
+                    </p>
+                  </div>
+                  <span
+                    className={`text-sm font-bold ${
+                      ev.points_delta > 0 ? 'text-green-600' : ev.points_delta < 0 ? 'text-red-600' : 'text-slate-400'
+                    }`}
+                  >
+                    {ev.points_delta > 0 ? '+' : ''}
+                    {ev.points_delta}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </main>
 
       <InstallBanner />
