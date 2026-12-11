@@ -10,6 +10,7 @@ export function Login() {
   const [error, setError] = useState('');
   const [step, setStep] = useState<Step>('email');
   const [resendTimer, setResendTimer] = useState(0);
+  const [devOtp, setDevOtp] = useState<string | null>(null);
 
   const domain = email.split('@')[1] ?? '';
 
@@ -40,6 +41,9 @@ export function Login() {
         return;
       }
 
+      const data = await res.json();
+      setDevOtp(typeof data.devOtp === 'string' ? data.devOtp : null);
+      setOtp('');
       setStep('otp');
       startResendTimer();
     } catch {
@@ -186,6 +190,11 @@ export function Login() {
                 ))}
               </div>
               {error && <p className="text-sm text-red-600">{error}</p>}
+              {devOtp && (
+                <p className="text-sm text-amber-600 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-center">
+                  Test mode — your code is <span className="font-mono font-bold">{devOtp}</span>
+                </p>
+              )}
               <button
                 type="submit"
                 disabled={loading}

@@ -72,6 +72,8 @@ router.post(
         message: 'OTP sent. Check your inbox.',
         email,
         expiresInMinutes: 10,
+        // Test mode only: no real email is sent, so surface the code for manual entry
+        ...(env.NODE_ENV !== 'production' ? { devOtp: otp } : {}),
         success: true,
       });
     } catch (err) {
