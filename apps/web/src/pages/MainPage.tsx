@@ -44,11 +44,17 @@ export function MainPage() {
   const [incoming, setIncoming] = useState<PendingRequest[]>([]);
   const [filters, setFilters] = useState({ dept: '', subject: '', location: '' });
   const [loading, setLoading] = useState(true);
+  const [myScore, setMyScore] = useState<{
+    score: number;
+    reliability: number;
+    focus_ratio: number;
+  } | null>(null);
 
   useEffect(() => {
     fetchActive();
     fetchPool();
     fetchPending();
+    fetchMyScore();
   }, []);
 
   const fetchActive = async () => {
@@ -90,6 +96,24 @@ export function MainPage() {
     }
   };
 
+  const fetchMyScore = async () => {
+    try {
+      const res = await apiRequest('/score/me');
+      if (!res.ok) {
+        setMyScore(null); // 404 — no score computed yet
+        return;
+      }
+      const data = await res.json();
+      setMyScore({
+        score: data.score,
+        reliability: data.reliability,
+        focus_ratio: Number(data.focus_ratio),
+      });
+    } catch {
+      setMyScore(null);
+    }
+  };
+
   const handleToggle = (active: boolean) => {
     setIsActive(active);
     fetchPool();
@@ -118,7 +142,26 @@ export function MainPage() {
       <main className="max-w-6xl mx-auto px-4 py-8">
         {/* Hero: active switch */}
         <div className="bg-white rounded-2xl p-6 shadow-sm mb-6 border border-slate-200">
-          <h2 className="text-xl font-bold mb-4">Ready to study?</h2>
+          <div className="flex items-start justify-between mb-4">
+            <h2 className="text-xl font-bold">Ready to study?</h2>
+            {myScore && (
+              <div
+                className={`text-right px-3 py-2 rounded-xl border ${
+                  myScore.score >= 80
+                    ? 'bg-green-50 border-green-200'
+                    : myScore.score >= 60
+                      ? 'bg-amber-50 border-amber-200'
+                      : 'bg-red-50 border-red-200'
+                }`}
+                title={`Reliability ${myScore.reliability} · Focus ${Math.round(myScore.focus_ratio * 100)}%`}
+              >
+                <span className="block text-2xl font-bold text-slate-900">{myScore.score}</span>
+                <span className="block text-xs text-slate-500">
+                  Reliability {myScore.reliability} · Focus {Math.round(myScore.focus_ratio * 100)}%
+                </span>
+              </div>
+            )}
+          </div>
           <ActiveSwitch isActive={isActive} onToggle={handleToggle} />
           {isActive && (
             <p className="text-sm text-slate-500 mt-3">
