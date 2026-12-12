@@ -14,6 +14,7 @@ import matchRequestRoutes from './routes/match-requests';
 import sessionRoutes from './routes/sessions';
 import scoreRoutes, { userScoreRouter } from './routes/scores';
 import focusTimerRoutes from './routes/focus-timers';
+import chatRoutes from './routes/chat';
 
 const app = express();
 
@@ -75,6 +76,9 @@ app.use('/score', scoreRoutes);
 
 // Focus timers
 app.use('/focus-timers', focusTimerRoutes);
+
+// Chat
+app.use('/conversations', chatRoutes);
 
 // 404
 app.use(notFound);
