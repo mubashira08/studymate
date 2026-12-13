@@ -27,8 +27,12 @@ router.get(
         SELECT
           u.id, u.email, u.full_name, u.department, u.graduation_year,
           u.gender, u.bio, u.is_active, u.account_status,
-          up.preferred_departments, up.subjects_need_help, up.subjects_can_teach,
-          up.study_style_pref, up.group_size_pref, up.time_slots,
+          COALESCE(up.preferred_departments, '{}') AS preferred_departments,
+          COALESCE(up.subjects_need_help, '{}') AS subjects_need_help,
+          COALESCE(up.subjects_can_teach, '{}') AS subjects_can_teach,
+          COALESCE(up.study_style_pref, '{}') AS study_style_pref,
+          COALESCE(up.group_size_pref, '{}') AS group_size_pref,
+          COALESCE(up.time_slots, '{}') AS time_slots,
           COALESCE(s.score, 100) AS accountability_score
         FROM users u
         LEFT JOIN user_preferences up ON up.user_id = u.id

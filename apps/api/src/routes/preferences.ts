@@ -17,28 +17,29 @@ router.get(
          FROM user_preferences WHERE user_id = $1`,
         [req.userId]
       );
-      const rows = prefsResult.rows as Array<{
-        preferred_location_ids: string[];
-        walk_radius: string | null;
-        preferred_departments: string[];
-        department_tolerance: string | null;
-        year_tolerance: string | null;
-        group_size_pref: number[];
-        study_style_pref: string[];
-        time_slots: string[];
-        subjects_need_help: string[];
-        subjects_can_teach: string[];
-        gender_pref: string | null;
-        created_at: Date;
-        updated_at: Date;
-      }>;
+      const raw = prefsResult.rows as Array<Record<string, unknown>>;
 
-      if (rows.length === 0) {
+      if (raw.length === 0) {
         res.status(404).json({ error: 'Preferences not found', success: false });
         return;
       }
 
-      res.json({ preferences: rows[0], success: true });
+      // Guarantee array shape even when columns are NULL
+      const row = raw[0];
+      const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+      res.json({
+        preferences: {
+          ...row,
+          preferred_location_ids: asArray(row.preferred_location_ids),
+          preferred_departments: asArray(row.preferred_departments),
+          group_size_pref: asArray(row.group_size_pref),
+          study_style_pref: asArray(row.study_style_pref),
+          time_slots: asArray(row.time_slots),
+          subjects_need_help: asArray(row.subjects_need_help),
+          subjects_can_teach: asArray(row.subjects_can_teach),
+        },
+        success: true,
+      });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.error('[preferences GET]', message);
