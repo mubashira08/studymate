@@ -26,6 +26,92 @@ async function getParticipantConversation(
   return rows.length > 0 ? rows[0] : null;
 }
 
+// GET /conversations — my conversations with last message + unread count
+router.get(
+  '/',
+  requireAuth,
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+      const result = await query(
+        `SELECT c.id, c.status, c.connection_type, c.expires_at, c.session_id,
+                cp.last_read_at,
+                u.id AS other_user_id, u.full_name AS other_user_name,
+                u.email AS other_user_email,
+                lm.content AS last_message_content,
+                lm.created_at AS last_message_at,
+                lm.sender_id AS last_message_sender_id,
+                unread.unread_count
+         FROM conversations c
+         JOIN conversation_participants cp ON cp.conversation_id = c.id
+           AND cp.user_id = $1
+         JOIN conversation_participants cp2 ON cp2.conversation_id = c.id
+           AND cp2.user_id != $1
+         JOIN users u ON u.id = cp2.user_id
+         LEFT JOIN LATERAL (
+           SELECT m.content, m.created_at, m.sender_id
+           FROM chat_messages m
+           WHERE m.conversation_id = c.id
+           ORDER BY m.created_at DESC
+           LIMIT 1
+         ) lm ON true
+         LEFT JOIN LATERAL (
+           SELECT COUNT(*)::int AS unread_count
+           FROM chat_messages m
+           WHERE m.conversation_id = c.id
+             AND m.sender_id != $1
+             AND (cp.last_read_at IS NULL OR m.created_at > cp.last_read_at)
+         ) unread ON true
+         ORDER BY COALESCE(lm.created_at, c.created_at) DESC`,
+        [req.userId]
+      );
+      const rows = result.rows as Array<{
+        id: string;
+        status: string;
+        connection_type: string;
+        expires_at: Date | null;
+        session_id: string | null;
+        last_read_at: Date | null;
+        other_user_id: string;
+        other_user_name: string;
+        other_user_email: string;
+        last_message_content: string | null;
+        last_message_at: Date | null;
+        last_message_sender_id: string | null;
+        unread_count: number;
+      }>;
+
+      res.json({
+        conversations: rows.map((r) => ({
+          id: r.id,
+          status: r.status,
+          connection_type: r.connection_type,
+          expires_at: r.expires_at,
+          session_id: r.session_id,
+          other_user: {
+            id: r.other_user_id,
+            full_name: r.other_user_name,
+            email: r.other_user_email,
+          },
+          last_message:
+            r.last_message_content === null
+              ? null
+              : {
+                  content: r.last_message_content,
+                  created_at: r.last_message_at,
+                  sender_id: r.last_message_sender_id,
+                },
+          unread_count: r.unread_count,
+        })),
+        success: true,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error('[conversations]', message);
+      res.status(500).json({ error: 'Failed to fetch conversations', success: false });
+    }
+  }
+);
+
 // GET /conversations/:id/messages?before=<iso>&limit=50 — paged message history
 router.get(
   '/:id/messages',
