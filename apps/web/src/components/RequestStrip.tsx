@@ -67,6 +67,11 @@ export function RequestStrip({
         alert(data.error || 'Failed to accept');
         return;
       }
+      const data = await res.json();
+      if (data.sessionId) {
+        window.location.href = `/session/${data.sessionId}`;
+        return;
+      }
       onRefresh();
     } catch {
       alert('Something went wrong. Please try again.');
