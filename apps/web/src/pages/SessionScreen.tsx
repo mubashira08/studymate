@@ -5,10 +5,6 @@ import { apiRequest } from '../services/api';
 const POMODORO_FOCUS_MIN = 25;
 const POMODORO_BREAK_MIN = 5;
 
-interface SessionScreenProps {
-  sessionId: string;
-}
-
 interface Message {
   id: string;
   sender_id: string;
@@ -18,11 +14,12 @@ interface Message {
   created_at: string;
 }
 
+interface SessionScreenProps {
+  sessionId: string;
+}
+
 export function SessionScreen({ sessionId }: SessionScreenProps) {
   const { user } = useAuth();
-  const [timer, setTimer] = useState(0); // seconds remaining
-  const [isRunning, setIsRunning] = useState(false);
-  const [mode, setMode] = useState<'focus' | 'break'>('focus');
   const [startedBlock, setStartedBlock] = useState<string | null>(null);
   const [exitConfirm, setExitConfirm] = useState(false);
 
@@ -39,49 +36,35 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
     focus_ratio: number;
   } | null>(null);
 
+  // Server-synced timer state
+  const [timerSeconds, setTimerSeconds] = useState(0);
+  const [isRunning, setIsRunning] = useState(false);
+  const [mode, setMode] = useState<'focus' | 'break'>('focus');
+
   const timerRef = useRef<number | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
+  const sessionPollRef = useRef<number | null>(null);
 
-  // Initialize timer from mode
-  useEffect(() => {
-    setTimer(mode === 'focus' ? POMODORO_FOCUS_MIN * 60 : POMODORO_BREAK_MIN * 60);
-  }, [mode]);
-
-  // Tick timer
-  useEffect(() => {
-    if (!isRunning || timer <= 0) return;
-    timerRef.current = window.setInterval(() => {
-      setTimer((t) => {
-        if (t <= 1) {
-          setIsRunning(false);
-          return 0;
-        }
-        return t - 1;
-      });
-    }, 1000);
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [isRunning, timer]);
-
-  // Find the conversation for this session, then fetch messages
+  // Fetch session (includes timer state + participants)
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const res = await apiRequest('/conversations');
+        const res = await apiRequest(`/sessions/${sessionId}`);
         const data = await res.json();
-        const conv = (data.conversations || []).find(
-          (c: { session_id: string | null }) => c.session_id === sessionId
-        );
-        if (!cancelled && conv) {
-          setConversationId(conv.id);
+        if (!cancelled && data.session) {
+          setTimerSeconds(data.session.pomodoro_remaining_seconds ?? 0);
+          setIsRunning(!!data.session.pomodoro_is_running);
+          setMode(data.session.pomodoro_mode === 'break' ? 'break' : 'focus');
+          setConversationId(
+            (data.conversations as Array<{ id: string; session_id: string }> | undefined)?.find(
+              (c) => c.session_id === sessionId
+            )?.id ?? null
+          );
           await fetchMessages();
         }
       } catch {
-        // ignore — conversation may not exist yet
-      } finally {
-        if (!cancelled) setChatLoading(false);
+        // ignore — session may not exist yet
       }
 
       // Fetch accountability score
@@ -104,6 +87,99 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
     };
   }, [sessionId]);
 
+  // Join the session on mount
+  useEffect(() => {
+    apiRequest(`/sessions/${sessionId}/join`, { method: 'POST' }).catch(() => {
+      // ignore
+    });
+  }, [sessionId]);
+
+  // Poll session for timer state every 3s (syncs across both participants)
+  useEffect(() => {
+    sessionPollRef.current = window.setInterval(async () => {
+      try {
+        const res = await apiRequest(`/sessions/${sessionId}`);
+        const data = await res.json();
+        if (data.session) {
+          const s = data.session;
+          const running = !!s.pomodoro_is_running;
+          const m = s.pomodoro_mode === 'break' ? 'break' : 'focus';
+          const secs = s.pomodoro_remaining_seconds ?? 0;
+
+          // Only update local state if server changed (avoid fighting local input)
+          setIsRunning(running);
+          setMode(m);
+          setTimerSeconds(secs);
+        }
+      } catch {
+        // ignore
+      }
+    }, 3000);
+    return () => {
+      if (sessionPollRef.current) clearInterval(sessionPollRef.current);
+    };
+  }, [sessionId]);
+
+  // Local countdown tick (driven by server is_running state)
+  useEffect(() => {
+    if (!isRunning || timerSeconds <= 0) return;
+    timerRef.current = window.setInterval(() => {
+      setTimerSeconds((t) => {
+        if (t <= 1) {
+          setIsRunning(false);
+          return 0;
+        }
+        return t - 1;
+      });
+    }, 1000);
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, [isRunning, timerSeconds]);
+
+  // Persist timer state to server whenever it changes locally
+  useEffect(() => {
+    const debounce = setTimeout(() => {
+      apiRequest(`/sessions/${sessionId}/timer`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          remaining_seconds: timerSeconds,
+          is_running: isRunning,
+          mode,
+        }),
+      }).catch(() => {
+        // ignore
+      });
+    }, 800);
+    return () => clearTimeout(debounce);
+  }, [sessionId, timerSeconds, isRunning, mode]);
+
+  // Find conversation for this session
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiRequest('/conversations');
+        const data = await res.json();
+        const conv = (data.conversations || []).find(
+          (c: { session_id: string | null }) => c.session_id === sessionId
+        );
+        if (!cancelled && conv) {
+          setConversationId(conv.id);
+          await fetchMessages();
+        }
+      } catch {
+        // ignore — conversation may not exist yet
+      } finally {
+        if (!cancelled) setChatLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId]);
+
   // Poll for new messages every 5s
   useEffect(() => {
     if (!conversationId) return;
@@ -113,36 +189,11 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
     return () => clearInterval(interval);
   }, [conversationId]);
 
-  // Poll session status every 5s — if the other user ends the session,
-  // redirect us back to the main page too
-  useEffect(() => {
-    const interval = setInterval(async () => {
-      try {
-        const res = await apiRequest(`/sessions/${sessionId}`);
-        const data = await res.json();
-        if (data.session?.status === 'completed') {
-          window.location.href = '/';
-        }
-      } catch {
-        // ignore
-      }
-    }, 5000);
-    return () => clearInterval(interval);
-  }, [sessionId]);
-
-  // Join the session on mount
-  useEffect(() => {
-    apiRequest(`/sessions/${sessionId}/join`, { method: 'POST' }).catch(() => {
-      // ignore
-    });
-  }, [sessionId]);
-
   const fetchMessages = async () => {
     if (!conversationId) return;
     try {
       const res = await apiRequest(`/conversations/${conversationId}/messages`);
       const data = await res.json();
-      // API returns newest-first; store oldest-first for display
       setMessages((data.messages || []).slice().reverse());
       scrollToBottom();
     } catch {
@@ -177,6 +228,20 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
     }
   };
 
+  const updateTimer = (updates: {
+    remaining_seconds?: number;
+    is_running?: boolean;
+    mode?: 'focus' | 'break';
+  }) => {
+    apiRequest(`/sessions/${sessionId}/timer`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates),
+    }).catch(() => {
+      // ignore
+    });
+  };
+
   const startFocusBlock = async (): Promise<boolean> => {
     if (startedBlock) return true; // already started
     try {
@@ -197,6 +262,15 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
       }
       const data = await res.json();
       setStartedBlock(data.focus_timer.id);
+      // Set server timer state so both participants see it start
+      updateTimer({
+        remaining_seconds: POMODORO_FOCUS_MIN * 60,
+        is_running: true,
+        mode: 'focus',
+      });
+      setIsRunning(true);
+      setMode('focus');
+      setTimerSeconds(POMODORO_FOCUS_MIN * 60);
       return true;
     } catch {
       alert('Something went wrong starting focus block.');
@@ -224,6 +298,8 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
         alert('Focus block ended early. It won’t count toward your score.');
       }
       setStartedBlock(null);
+      updateTimer({ is_running: false });
+      setIsRunning(false);
     } catch {
       alert('Something went wrong ending focus block.');
     }
@@ -232,28 +308,42 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
   const toggleTimer = async () => {
     if (!startedBlock) {
       const started = await startFocusBlock();
-      if (!started) return; // failed to start a block
+      if (!started) return;
     }
-    setIsRunning(!isRunning);
+    const nextRunning = !isRunning;
+    setIsRunning(nextRunning);
+    updateTimer({ is_running: nextRunning });
   };
 
   const resetTimer = () => {
     setIsRunning(false);
-    setTimer(mode === 'focus' ? POMODORO_FOCUS_MIN * 60 : POMODORO_BREAK_MIN * 60);
+    const secs = mode === 'focus' ? POMODORO_FOCUS_MIN * 60 : POMODORO_BREAK_MIN * 60;
+    setTimerSeconds(secs);
+    updateTimer({ is_running: false, remaining_seconds: secs });
   };
 
   const switchMode = (newMode: 'focus' | 'break') => {
     setIsRunning(false);
     setMode(newMode);
-    setTimer(newMode === 'focus' ? POMODORO_FOCUS_MIN * 60 : POMODORO_BREAK_MIN * 60);
+    const secs = newMode === 'focus' ? POMODORO_FOCUS_MIN * 60 : POMODORO_BREAK_MIN * 60;
+    setTimerSeconds(secs);
+    updateTimer({ is_running: false, mode: newMode, remaining_seconds: secs });
   };
 
-  const minutes = Math.floor(timer / 60);
-  const seconds = timer % 60;
+  const handleManualMinutes = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = Number(e.target.value);
+    if (Number.isNaN(val) || val < 1) return;
+    setIsRunning(false);
+    setTimerSeconds(val * 60);
+    updateTimer({ is_running: false, remaining_seconds: val * 60 });
+  };
+
+  const minutes = Math.floor(timerSeconds / 60);
+  const seconds = timerSeconds % 60;
   const timeString = `${minutes}:${seconds.toString().padStart(2, '0')}`;
   const progress = mode === 'focus'
-    ? ((POMODORO_FOCUS_MIN * 60 - timer) / (POMODORO_FOCUS_MIN * 60)) * 100
-    : ((POMODORO_BREAK_MIN * 60 - timer) / (POMODORO_BREAK_MIN * 60)) * 100;
+    ? ((POMODORO_FOCUS_MIN * 60 - timerSeconds) / (POMODORO_FOCUS_MIN * 60)) * 100
+    : ((POMODORO_BREAK_MIN * 60 - timerSeconds) / (POMODORO_BREAK_MIN * 60)) * 100;
   const isOwn = (senderId: string) => senderId === user?.id;
 
   return (
@@ -348,6 +438,23 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
                 <span className="text-xs text-slate-500 mt-1 uppercase">
                   {isRunning ? 'Running' : 'Paused'}
                 </span>
+              </div>
+            </div>
+
+            {/* Manual timer input */}
+            <div className="mb-6">
+              <label className="block text-xs font-semibold text-slate-500 mb-2">
+                Set timer (minutes)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  value={minutes}
+                  onChange={handleManualMinutes}
+                  min="1"
+                  className="w-20 px-3 py-2 text-center text-sm font-mono border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand-500 outline-none"
+                />
+                <span className="text-xs text-slate-400">min</span>
               </div>
             </div>
 

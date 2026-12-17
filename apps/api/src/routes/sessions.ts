@@ -16,6 +16,7 @@ router.get(
       const sessionResult = await query(
         `SELECT id, type, subject, topic, location_id, scheduled_start_at,
                 scheduled_end_at, actual_start_at, actual_end_at, status,
+                pomodoro_remaining_seconds, pomodoro_is_running, pomodoro_mode,
                 created_by, created_at
          FROM study_sessions WHERE id = $1`,
         [id]
@@ -31,6 +32,9 @@ router.get(
         actual_start_at: Date | null;
         actual_end_at: Date | null;
         status: string;
+        pomodoro_remaining_seconds: number;
+        pomodoro_is_running: boolean;
+        pomodoro_mode: string;
         created_by: string;
         created_at: Date;
       }>;
@@ -163,6 +167,73 @@ router.post(
       const message = err instanceof Error ? err.message : String(err);
       console.error('[sessions complete]', message);
       res.status(500).json({ error: 'Failed to complete session', success: false });
+    }
+  }
+);
+
+// PATCH /sessions/:id/timer — update pomodoro timer state (synced across participants)
+router.patch(
+  '/:id/timer',
+  requireAuth,
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    const { id } = req.params;
+    const { remaining_seconds, is_running, mode } = req.body as {
+      remaining_seconds?: number;
+      is_running?: boolean;
+      mode?: 'focus' | 'break';
+    };
+
+    try {
+      const updates: string[] = [];
+      const params: unknown[] = [id];
+      let paramIndex = 2;
+
+      if (typeof remaining_seconds === 'number') {
+        updates.push(`pomodoro_remaining_seconds = $${paramIndex++}`);
+        params.push(Math.max(0, remaining_seconds));
+      }
+      if (typeof is_running === 'boolean') {
+        updates.push(`pomodoro_is_running = $${paramIndex++}`);
+        params.push(is_running);
+      }
+      if (typeof mode === 'string' && ['focus', 'break'].includes(mode)) {
+        updates.push(`pomodoro_mode = $${paramIndex++}`);
+        params.push(mode);
+      }
+
+      if (updates.length === 0) {
+        res.status(400).json({ error: 'No timer fields to update', success: false });
+        return;
+      }
+
+      const result = await query(
+        `UPDATE study_sessions
+         SET ${updates.join(', ')}
+         WHERE id = $1
+         RETURNING id, pomodoro_remaining_seconds, pomodoro_is_running, pomodoro_mode`,
+        params
+      );
+      const rows = result.rows as Array<{
+        id: string;
+        pomodoro_remaining_seconds: number;
+        pomodoro_is_running: boolean;
+        pomodoro_mode: string;
+      }>;
+
+      if (rows.length === 0) {
+        res.status(404).json({ error: 'Session not found', success: false });
+        return;
+      }
+
+      res.json({
+        message: 'Timer updated',
+        session: rows[0],
+        success: true,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error('[sessions timer]', message);
+      res.status(500).json({ error: 'Failed to update timer', success: false });
     }
   }
 );
