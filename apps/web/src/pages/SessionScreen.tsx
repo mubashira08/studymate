@@ -131,8 +131,8 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
     }
   };
 
-  const startFocusBlock = async () => {
-    if (startedBlock) return; // already started
+  const startFocusBlock = async (): Promise<boolean> => {
+    if (startedBlock) return true; // already started
     try {
       const res = await apiRequest('/focus-timers', {
         method: 'POST',
@@ -147,12 +147,14 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
       if (!res.ok) {
         const data = await res.json();
         alert(data.error || 'Failed to start focus block');
-        return;
+        return false;
       }
       const data = await res.json();
       setStartedBlock(data.focus_timer.id);
+      return true;
     } catch {
       alert('Something went wrong starting focus block.');
+      return false;
     }
   };
 
@@ -181,9 +183,10 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
     }
   };
 
-  const toggleTimer = () => {
+  const toggleTimer = async () => {
     if (!startedBlock) {
-      startFocusBlock();
+      const started = await startFocusBlock();
+      if (!started) return; // failed to start a block
     }
     setIsRunning(!isRunning);
   };
@@ -274,11 +277,10 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
             <div className="flex gap-3">
               <button
                 onClick={toggleTimer}
-                disabled={!startedBlock}
                 className={`flex-1 py-4 rounded-xl font-bold transition ${
                   isRunning
                     ? 'bg-red-600 text-white hover:bg-red-700'
-                    : 'bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-50'
+                    : 'bg-brand-600 text-white hover:bg-brand-700'
                 }`}
               >
                 {isRunning ? 'Pause' : startedBlock ? 'Resume' : 'Start focus'}
@@ -337,7 +339,7 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
                     }`}
                   >
                     {!isOwn(m.sender_id) && (
-                      <span className="text-xs font-medium text-slate-500 block mb-1">
+                      <span className="inline-block px-2 py-0.5 rounded-full bg-brand-100 text-brand-700 text-[10px] font-bold mb-1">
                         {m.sender_name}
                       </span>
                     )}
@@ -389,11 +391,12 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
                 Keep going
               </button>
               <button
-                onClick={() => {
+                onClick={async () => {
                   if (startedBlock) {
-                    endFocusBlock();
+                    await endFocusBlock();
                   }
                   setExitConfirm(false);
+                  window.location.href = '/';
                 }}
                 className="flex-1 py-2 rounded-lg bg-red-600 text-white font-semibold hover:bg-red-700"
               >
