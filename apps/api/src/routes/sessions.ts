@@ -17,6 +17,7 @@ router.get(
         `SELECT id, type, subject, topic, location_id, scheduled_start_at,
                 scheduled_end_at, actual_start_at, actual_end_at, status,
                 pomodoro_remaining_seconds, pomodoro_is_running, pomodoro_mode,
+                pomodoro_enabled, pomodoro_total_sets, pomodoro_sets_completed,
                 created_by, created_at
          FROM study_sessions WHERE id = $1`,
         [id]
@@ -35,6 +36,9 @@ router.get(
         pomodoro_remaining_seconds: number;
         pomodoro_is_running: boolean;
         pomodoro_mode: string;
+        pomodoro_enabled: boolean;
+        pomodoro_total_sets: number;
+        pomodoro_sets_completed: number;
         created_by: string;
         created_at: Date;
       }>;
@@ -177,10 +181,20 @@ router.patch(
   requireAuth,
   async (req: AuthRequest, res: Response): Promise<void> => {
     const { id } = req.params;
-    const { remaining_seconds, is_running, mode } = req.body as {
+    const {
+      remaining_seconds,
+      is_running,
+      mode,
+      pomodoro_enabled,
+      pomodoro_total_sets,
+      pomodoro_sets_completed,
+    } = req.body as {
       remaining_seconds?: number;
       is_running?: boolean;
       mode?: 'focus' | 'break';
+      pomodoro_enabled?: boolean;
+      pomodoro_total_sets?: number;
+      pomodoro_sets_completed?: number;
     };
 
     try {
@@ -200,6 +214,18 @@ router.patch(
         updates.push(`pomodoro_mode = $${paramIndex++}`);
         params.push(mode);
       }
+      if (typeof pomodoro_enabled === 'boolean') {
+        updates.push(`pomodoro_enabled = $${paramIndex++}`);
+        params.push(pomodoro_enabled);
+      }
+      if (typeof pomodoro_total_sets === 'number') {
+        updates.push(`pomodoro_total_sets = $${paramIndex++}`);
+        params.push(pomodoro_total_sets);
+      }
+      if (typeof pomodoro_sets_completed === 'number') {
+        updates.push(`pomodoro_sets_completed = $${paramIndex++}`);
+        params.push(pomodoro_sets_completed);
+      }
 
       if (updates.length === 0) {
         res.status(400).json({ error: 'No timer fields to update', success: false });
@@ -210,7 +236,8 @@ router.patch(
         `UPDATE study_sessions
          SET ${updates.join(', ')}
          WHERE id = $1
-         RETURNING id, pomodoro_remaining_seconds, pomodoro_is_running, pomodoro_mode`,
+         RETURNING id, pomodoro_remaining_seconds, pomodoro_is_running, pomodoro_mode,
+          pomodoro_enabled, pomodoro_total_sets, pomodoro_sets_completed`,
         params
       );
       const rows = result.rows as Array<{
@@ -218,6 +245,9 @@ router.patch(
         pomodoro_remaining_seconds: number;
         pomodoro_is_running: boolean;
         pomodoro_mode: string;
+        pomodoro_enabled: boolean;
+        pomodoro_total_sets: number;
+        pomodoro_sets_completed: number;
       }>;
 
       if (rows.length === 0) {

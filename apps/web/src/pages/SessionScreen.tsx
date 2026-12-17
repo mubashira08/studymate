@@ -14,9 +14,6 @@ interface Message {
   created_at: string;
 }
 
-interface SessionScreenProps {
-  sessionId: string;
-}
 
 export function SessionScreen({ sessionId }: SessionScreenProps) {
   const { user } = useAuth();
@@ -29,7 +26,9 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
   const [inputValue, setInputValue] = useState('');
   const [chatLoading, setChatLoading] = useState(true);
 
-  // Accountability score
+  // Score state
+
+  // Score state
   const [myScore, setMyScore] = useState<{
     score: number;
     reliability: number;
@@ -40,10 +39,19 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
   const [timerSeconds, setTimerSeconds] = useState(0);
   const [isRunning, setIsRunning] = useState(false);
   const [mode, setMode] = useState<'focus' | 'break'>('focus');
+  const [pomodoroEnabled, setPomodoroEnabled] = useState(false);
+  const [pomodoroTotalSets, setPomodoroTotalSets] = useState(4);
+  const [pomodoroSetsCompleted, setPomodoroSetsCompleted] = useState(0);
+
+  // UI popups
+  const [breakPopup, setBreakPopup] = useState(false);
+  const [focusCountdown, setFocusCountdown] = useState(0); // 0 = off, 3/2/1 = counting
 
   const timerRef = useRef<number | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const sessionPollRef = useRef<number | null>(null);
+  const focusCountdownRef = useRef<number | null>(null);
+  const breakTransitionRef = useRef<boolean>(false);
 
   // Fetch session (includes timer state + participants)
   useEffect(() => {
@@ -53,33 +61,22 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
         const res = await apiRequest(`/sessions/${sessionId}`);
         const data = await res.json();
         if (!cancelled && data.session) {
-          setTimerSeconds(data.session.pomodoro_remaining_seconds ?? 0);
-          setIsRunning(!!data.session.pomodoro_is_running);
-          setMode(data.session.pomodoro_mode === 'break' ? 'break' : 'focus');
+          const s = data.session;
+          setTimerSeconds(s.pomodoro_remaining_seconds ?? 0);
+          setIsRunning(!!s.pomodoro_is_running);
+          setMode(s.pomodoro_mode === 'break' ? 'break' : 'focus');
+          setPomodoroEnabled(!!s.pomodoro_enabled);
+          setPomodoroTotalSets(s.pomodoro_total_sets ?? 4);
+          setPomodoroSetsCompleted(s.pomodoro_sets_completed ?? 0);
           setConversationId(
-            (data.conversations as Array<{ id: string; session_id: string }> | undefined)?.find(
-              (c) => c.session_id === sessionId
-            )?.id ?? null
+            (data.conversations as Array<{ id: string; session_id: string }> | undefined)
+              ?.find((c) => c.session_id === sessionId)
+              ?.id ?? null
           );
           await fetchMessages();
         }
       } catch {
         // ignore — session may not exist yet
-      }
-
-      // Fetch accountability score
-      try {
-        const sres = await apiRequest('/score/me');
-        if (!cancelled && sres.ok) {
-          const sdata = await sres.json();
-          setMyScore({
-            score: sdata.score,
-            reliability: sdata.reliability,
-            focus_ratio: Number(sdata.focus_ratio),
-          });
-        }
-      } catch {
-        // ignore — score may not exist yet
       }
     })();
     return () => {
@@ -106,10 +103,12 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
           const m = s.pomodoro_mode === 'break' ? 'break' : 'focus';
           const secs = s.pomodoro_remaining_seconds ?? 0;
 
-          // Only update local state if server changed (avoid fighting local input)
           setIsRunning(running);
           setMode(m);
           setTimerSeconds(secs);
+          setPomodoroEnabled(!!s.pomodoro_enabled);
+          setPomodoroTotalSets(s.pomodoro_total_sets ?? 4);
+          setPomodoroSetsCompleted(s.pomodoro_sets_completed ?? 0);
         }
       } catch {
         // ignore
@@ -137,6 +136,63 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
     };
   }, [isRunning, timerSeconds]);
 
+  // Auto-transition: when timer hits 0, handle pomodoro cycle
+  useEffect(() => {
+    if (isRunning || timerSeconds !== 0) return;
+    if (breakTransitionRef.current) return; // already transitioning
+
+    if (mode === 'focus' && pomodoroEnabled && pomodoroSetsCompleted < pomodoroTotalSets) {
+      // Focus done → start break
+      breakTransitionRef.current = true;
+      setIsRunning(false);
+      setBreakPopup(true);
+      updateTimer({
+        remaining_seconds: POMODORO_BREAK_MIN * 60,
+        is_running: false,
+        mode: 'break',
+      });
+      setMode('break');
+      setTimerSeconds(POMODORO_BREAK_MIN * 60);
+    } else if (mode === 'focus' && pomodoroEnabled && pomodoroSetsCompleted >= pomodoroTotalSets) {
+      // All sets completed
+      setIsRunning(false);
+      setTimerSeconds(0);
+      updateTimer({ is_running: false, remaining_seconds: 0 });
+    } else if (mode === 'break' && pomodoroEnabled) {
+      // Break done → increment sets, start focus countdown
+      setPomodoroSetsCompleted((p) => p + 1);
+      updateTimer({
+        remaining_seconds: POMODORO_FOCUS_MIN * 60,
+        is_running: false,
+        mode: 'focus',
+      });
+      setMode('focus');
+      setTimerSeconds(POMODORO_FOCUS_MIN * 60);
+      setFocusCountdown(3);
+      startFocusCountdown();
+    } else if (!pomodoroEnabled) {
+      // Pomodoro off — just stop at 0
+      setIsRunning(false);
+    }
+  }, [timerSeconds, isRunning, mode, pomodoroEnabled, pomodoroSetsCompleted, pomodoroTotalSets]);
+
+  const startFocusCountdown = () => {
+    if (focusCountdownRef.current) clearInterval(focusCountdownRef.current);
+    focusCountdownRef.current = window.setInterval(() => {
+      setFocusCountdown((c) => {
+        if (c <= 1) {
+          clearInterval(focusCountdownRef.current!);
+          focusCountdownRef.current = null;
+          setFocusCountdown(0);
+          setIsRunning(true);
+          updateTimer({ is_running: true });
+          return 0;
+        }
+        return c - 1;
+      });
+    }, 1000);
+  };
+
   // Persist timer state to server whenever it changes locally
   useEffect(() => {
     const debounce = setTimeout(() => {
@@ -147,13 +203,16 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
           remaining_seconds: timerSeconds,
           is_running: isRunning,
           mode,
+          pomodoro_enabled: pomodoroEnabled,
+          pomodoro_total_sets: pomodoroTotalSets,
+          pomodoro_sets_completed: pomodoroSetsCompleted,
         }),
       }).catch(() => {
         // ignore
       });
     }, 800);
     return () => clearTimeout(debounce);
-  }, [sessionId, timerSeconds, isRunning, mode]);
+  }, [sessionId, timerSeconds, isRunning, mode, pomodoroEnabled, pomodoroTotalSets, pomodoroSetsCompleted]);
 
   // Find conversation for this session
   useEffect(() => {
@@ -232,6 +291,9 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
     remaining_seconds?: number;
     is_running?: boolean;
     mode?: 'focus' | 'break';
+    pomodoro_enabled?: boolean;
+    pomodoro_total_sets?: number;
+    pomodoro_sets_completed?: number;
   }) => {
     apiRequest(`/sessions/${sessionId}/timer`, {
       method: 'PATCH',
@@ -262,15 +324,6 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
       }
       const data = await res.json();
       setStartedBlock(data.focus_timer.id);
-      // Set server timer state so both participants see it start
-      updateTimer({
-        remaining_seconds: POMODORO_FOCUS_MIN * 60,
-        is_running: true,
-        mode: 'focus',
-      });
-      setIsRunning(true);
-      setMode('focus');
-      setTimerSeconds(POMODORO_FOCUS_MIN * 60);
       return true;
     } catch {
       alert('Something went wrong starting focus block.');
@@ -330,12 +383,40 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
     updateTimer({ is_running: false, mode: newMode, remaining_seconds: secs });
   };
 
+  const handlePomodoroToggle = (checked: boolean) => {
+    setPomodoroEnabled(checked);
+    updateTimer({ pomodoro_enabled: checked });
+    if (!checked) {
+      setPomodoroSetsCompleted(0);
+      updateTimer({ pomodoro_sets_completed: 0 });
+    }
+  };
+
+  const handleTotalSetsChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = Number(e.target.value);
+    if (Number.isNaN(val) || val < 1) return;
+    setPomodoroTotalSets(val);
+    updateTimer({ pomodoro_total_sets: val });
+  };
+
   const handleManualMinutes = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = Number(e.target.value);
     if (Number.isNaN(val) || val < 1) return;
     setIsRunning(false);
     setTimerSeconds(val * 60);
     updateTimer({ is_running: false, remaining_seconds: val * 60 });
+  };
+
+  const startBreak = () => {
+    setBreakPopup(false);
+    setIsRunning(true);
+    updateTimer({ is_running: true });
+    breakTransitionRef.current = false;
+  };
+
+  const dismissBreak = () => {
+    setBreakPopup(false);
+    breakTransitionRef.current = false;
   };
 
   const minutes = Math.floor(timerSeconds / 60);
@@ -345,6 +426,30 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
     ? ((POMODORO_FOCUS_MIN * 60 - timerSeconds) / (POMODORO_FOCUS_MIN * 60)) * 100
     : ((POMODORO_BREAK_MIN * 60 - timerSeconds) / (POMODORO_BREAK_MIN * 60)) * 100;
   const isOwn = (senderId: string) => senderId === user?.id;
+
+  // Score card fetch (inline effect)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const sres = await apiRequest('/score/me');
+        if (!cancelled && sres.ok) {
+          const sdata = await sres.json();
+          setMyScore({
+            score: sdata.score,
+            reliability: sdata.reliability,
+            focus_ratio: Number(sdata.focus_ratio),
+          });
+        }
+      } catch {
+        // ignore — score may not exist yet
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
@@ -441,6 +546,39 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
               </div>
             </div>
 
+            {/* Pomodoro settings */}
+            <div className="mb-6 p-4 rounded-xl bg-slate-50 border border-slate-200">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-sm font-semibold text-slate-600">Pomodoro mode</span>
+                <button
+                  onClick={() => handlePomodoroToggle(!pomodoroEnabled)}
+                  className={`px-3 py-1 rounded-full text-sm font-medium transition ${
+                    pomodoroEnabled
+                      ? 'bg-brand-600 text-white'
+                      : 'bg-white text-slate-600 border border-slate-300'
+                  }`}
+                >
+                  {pomodoroEnabled ? 'On' : 'Off'}
+                </button>
+              </div>
+              {pomodoroEnabled && (
+                <div className="flex items-center gap-3">
+                  <span className="text-xs text-slate-500">Sets:</span>
+                  <input
+                    type="number"
+                    value={pomodoroTotalSets}
+                    onChange={handleTotalSetsChange}
+                    min="1"
+                    max="20"
+                    className="w-16 px-2 py-1 text-center text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand-500 outline-none"
+                  />
+                  <span className="text-xs text-slate-500">
+                    Completed: {pomodoroSetsCompleted}/{pomodoroTotalSets}
+                  </span>
+                </div>
+              )}
+            </div>
+
             {/* Manual timer input */}
             <div className="mb-6">
               <label className="block text-xs font-semibold text-slate-500 mb-2">
@@ -491,6 +629,58 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
             </div>
           </div>
         </div>
+
+        {/* Break popup */}
+        {breakPopup && (
+          <div className="fixed inset-0 bg-slate-900/70 z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl p-8 shadow-2xl max-w-md text-center border border-brand-200">
+              <div className="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-4">
+                <span className="text-2xl">☕</span>
+              </div>
+              <h3 className="text-xl font-bold text-slate-900 mb-2">
+                Break time! Great job 🎉
+              </h3>
+              <p className="text-slate-600 mb-6">
+                You crushed your focus block. Take a well-deserved rest — stretch,
+                hydrate, or just breathe. We’ll be here when you’re ready.
+              </p>
+              <div className="flex gap-3">
+                <button
+                  onClick={startBreak}
+                  className="flex-1 py-3 rounded-xl bg-brand-600 text-white font-semibold hover:bg-brand-700 transition"
+                >
+                  Start break
+                </button>
+                <button
+                  onClick={dismissBreak}
+                  className="flex-1 py-3 rounded-xl bg-slate-100 text-slate-600 font-semibold hover:bg-slate-200 transition"
+                >
+                  Not yet
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Focus countdown popup */}
+        {focusCountdown > 0 && (
+          <div className="fixed inset-0 bg-slate-900/70 z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl p-8 shadow-2xl max-w-md text-center border border-amber-200">
+              <div className="w-16 h-16 rounded-full bg-amber-100 flex items-center justify-center mx-auto mb-4">
+                <span className="text-2xl">⏳</span>
+              </div>
+              <h3 className="text-xl font-bold text-slate-900 mb-2">
+                Session starting in{' '}
+                <span className="text-brand-600 font-mono text-2xl">
+                  {focusCountdown}
+                </span>
+              </h3>
+              <p className="text-slate-600 mb-6">
+                Get ready — your next focus block is about to begin.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Chat */}
         <div className="max-w-3xl mx-auto">
@@ -599,4 +789,8 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
       )}
     </div>
   );
+}
+
+interface SessionScreenProps {
+  sessionId: string;
 }
