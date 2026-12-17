@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { apiRequest } from '../services/api';
 
 interface PendingRequest {
@@ -30,6 +30,37 @@ export function RequestStrip({
 
   // Countdown timers per outgoing request
   const [timers, setTimers] = useState<Record<string, number>>({});
+
+  // Track accepted requests already redirected (avoid redirect loops)
+  const redirectedRef = useRef<Set<string>>(new Set());
+
+  // Check if an accepted request's session is still active before redirecting
+  useEffect(() => {
+    const checkAndRedirect = async () => {
+      for (const req of outgoing) {
+        if (req.status !== 'accepted' || !req.session_id) continue;
+        if (redirectedRef.current.has(req.id)) continue;
+
+        try {
+          const res = await apiRequest(`/sessions/${req.session_id}`);
+          const data = await res.json();
+          if (data.session?.status === 'completed') {
+            // Session already ended — don't redirect, mark as handled
+            redirectedRef.current.add(req.id);
+            continue;
+          }
+          // Session is active — redirect to it
+          redirectedRef.current.add(req.id);
+          window.location.href = `/session/${req.session_id}`;
+          return;
+        } catch {
+          // ignore — will retry on next render
+        }
+      }
+    };
+
+    checkAndRedirect();
+  }, [outgoing]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -113,11 +144,6 @@ export function RequestStrip({
           </h4>
           <div className="space-y-3">
             {outgoing.map((req) => {
-              // Sender: request was accepted — go to the session screen
-              if (req.status === 'accepted' && req.session_id) {
-                window.location.href = `/session/${req.session_id}`;
-                return null;
-              }
               const remaining = timers[req.id] ?? 0;
               const expired = remaining <= 0;
               const ringProgress = expired
