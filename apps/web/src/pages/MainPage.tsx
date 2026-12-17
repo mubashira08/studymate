@@ -32,6 +32,7 @@ interface PendingRequest {
   graduation_year: number;
   message: string | null;
   status: string;
+  session_id: string | null;
   expires_at: Date;
   created_at: Date;
 }

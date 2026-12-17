@@ -94,10 +94,10 @@ router.get(
     try {
       const outgoingResult = await query(
         `SELECT mr.id, mr.receiver_id, u.full_name, u.department, u.graduation_year,
-                mr.message, mr.status, mr.expires_at, mr.created_at
+                mr.message, mr.status, mr.session_id, mr.expires_at, mr.created_at
          FROM match_requests mr
          JOIN users u ON u.id = mr.receiver_id
-         WHERE mr.sender_id = $1 AND mr.status = 'pending'
+         WHERE mr.sender_id = $1 AND mr.status IN ('pending', 'accepted')
          ORDER BY mr.created_at DESC`,
         [req.userId]
       );
@@ -109,16 +109,17 @@ router.get(
         graduation_year: number;
         message: string | null;
         status: string;
+        session_id: string | null;
         expires_at: Date;
         created_at: Date;
       }>;
 
       const incomingResult = await query(
         `SELECT mr.id, mr.sender_id, u.full_name, u.department, u.graduation_year,
-                mr.message, mr.status, mr.expires_at, mr.created_at
+                mr.message, mr.status, mr.session_id, mr.expires_at, mr.created_at
          FROM match_requests mr
          JOIN users u ON u.id = mr.sender_id
-         WHERE mr.receiver_id = $1 AND mr.status = 'pending'
+         WHERE mr.receiver_id = $1 AND mr.status IN ('pending', 'accepted')
          ORDER BY mr.created_at DESC`,
         [req.userId]
       );
@@ -130,6 +131,7 @@ router.get(
         graduation_year: number;
         message: string | null;
         status: string;
+        session_id: string | null;
         expires_at: Date;
         created_at: Date;
       }>;
@@ -263,6 +265,12 @@ router.post(
         );
         const session = sessionResult.rows as Array<{ id: string }>;
         const sessionId = session[0].id;
+
+        // Record session_id on the match request so the sender can be redirected
+        await client.query(
+          `UPDATE match_requests SET session_id = $1 WHERE id = $2`,
+          [sessionId, id]
+        );
 
         // 7. Create session participants for both
         await client.query(

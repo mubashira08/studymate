@@ -10,6 +10,7 @@ interface PendingRequest {
   graduation_year: number;
   message: string | null;
   status: string;
+  session_id: string | null;
   expires_at: Date;
   created_at: Date;
 }
@@ -112,6 +113,11 @@ export function RequestStrip({
           </h4>
           <div className="space-y-3">
             {outgoing.map((req) => {
+              // Sender: request was accepted — go to the session screen
+              if (req.status === 'accepted' && req.session_id) {
+                window.location.href = `/session/${req.session_id}`;
+                return null;
+              }
               const remaining = timers[req.id] ?? 0;
               const expired = remaining <= 0;
               const ringProgress = expired
