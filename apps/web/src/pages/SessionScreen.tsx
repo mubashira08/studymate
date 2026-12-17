@@ -113,6 +113,30 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
     return () => clearInterval(interval);
   }, [conversationId]);
 
+  // Poll session status every 5s — if the other user ends the session,
+  // redirect us back to the main page too
+  useEffect(() => {
+    const interval = setInterval(async () => {
+      try {
+        const res = await apiRequest(`/sessions/${sessionId}`);
+        const data = await res.json();
+        if (data.session?.status === 'completed') {
+          window.location.href = '/';
+        }
+      } catch {
+        // ignore
+      }
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [sessionId]);
+
+  // Join the session on mount
+  useEffect(() => {
+    apiRequest(`/sessions/${sessionId}/join`, { method: 'POST' }).catch(() => {
+      // ignore
+    });
+  }, [sessionId]);
+
   const fetchMessages = async () => {
     if (!conversationId) return;
     try {
@@ -447,6 +471,13 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
                 onClick={async () => {
                   if (startedBlock) {
                     await endFocusBlock();
+                  }
+                  try {
+                    await apiRequest(`/sessions/${sessionId}/complete`, {
+                      method: 'POST',
+                    });
+                  } catch {
+                    // ignore — session may already be completed
                   }
                   setExitConfirm(false);
                   window.location.href = '/';

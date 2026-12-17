@@ -148,6 +148,12 @@ router.post(
         await recomputeUserScore(p.user_id);
       }
 
+      // Mark match_request as completed so it drops out of pending requests
+      await query(
+        `UPDATE match_requests SET status = 'completed' WHERE session_id = $1 AND status = 'accepted'`,
+        [id]
+      );
+
       res.json({
         message: 'Session completed',
         session_id: session.id,
