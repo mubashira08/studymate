@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { useAuth } from '../auth/AuthContext';
 import { apiRequest } from '../services/api';
 
 const POMODORO_FOCUS_MIN = 25;
@@ -8,21 +9,36 @@ interface SessionScreenProps {
   sessionId: string;
 }
 
+interface Message {
+  id: string;
+  sender_id: string;
+  sender_name: string;
+  message_type: string;
+  content: string;
+  created_at: string;
+}
+
 export function SessionScreen({ sessionId }: SessionScreenProps) {
+  const { user } = useAuth();
   const [timer, setTimer] = useState(0); // seconds remaining
   const [isRunning, setIsRunning] = useState(false);
   const [mode, setMode] = useState<'focus' | 'break'>('focus');
-  const [focusMin, setFocusMin] = useState(POMODORO_FOCUS_MIN);
-  const [breakMin, setBreakMin] = useState(POMODORO_BREAK_MIN);
   const [startedBlock, setStartedBlock] = useState<string | null>(null);
   const [exitConfirm, setExitConfirm] = useState(false);
 
+  // Chat state
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [inputValue, setInputValue] = useState('');
+  const [chatLoading, setChatLoading] = useState(true);
+
   const timerRef = useRef<number | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement>(null);
 
   // Initialize timer from mode
   useEffect(() => {
-    setTimer(mode === 'focus' ? focusMin * 60 : breakMin * 60);
-  }, [mode, focusMin, breakMin]);
+    setTimer(mode === 'focus' ? POMODORO_FOCUS_MIN * 60 : POMODORO_BREAK_MIN * 60);
+  }, [mode]);
 
   // Tick timer
   useEffect(() => {
@@ -41,6 +57,80 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
     };
   }, [isRunning, timer]);
 
+  // Find the conversation for this session, then fetch messages
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiRequest('/conversations');
+        const data = await res.json();
+        const conv = (data.conversations || []).find(
+          (c: { session_id: string | null }) => c.session_id === sessionId
+        );
+        if (!cancelled && conv) {
+          setConversationId(conv.id);
+          await fetchMessages();
+        }
+      } catch {
+        // ignore — conversation may not exist yet
+      } finally {
+        if (!cancelled) setChatLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId]);
+
+  // Poll for new messages every 5s
+  useEffect(() => {
+    if (!conversationId) return;
+    const interval = setInterval(() => {
+      fetchMessages();
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [conversationId]);
+
+  const fetchMessages = async () => {
+    if (!conversationId) return;
+    try {
+      const res = await apiRequest(`/conversations/${conversationId}/messages`);
+      const data = await res.json();
+      // API returns newest-first; store oldest-first for display
+      setMessages((data.messages || []).slice().reverse());
+      scrollToBottom();
+    } catch {
+      // ignore
+    }
+  };
+
+  const sendMessage = async () => {
+    const content = inputValue.trim();
+    if (!content || !conversationId) return;
+    setInputValue('');
+    try {
+      const res = await apiRequest(`/conversations/${conversationId}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        alert(data.error || 'Failed to send message');
+        return;
+      }
+      await fetchMessages();
+    } catch {
+      alert('Something went wrong sending the message.');
+    }
+  };
+
+  const scrollToBottom = () => {
+    if (chatScrollRef.current) {
+      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+    }
+  };
+
   const startFocusBlock = async () => {
     if (startedBlock) return; // already started
     try {
@@ -50,7 +140,7 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
         body: JSON.stringify({
           type: 'focus',
           session_id: sessionId,
-          duration_min: focusMin,
+          duration_min: POMODORO_FOCUS_MIN,
           action: 'start',
         }),
       });
@@ -100,21 +190,22 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
 
   const resetTimer = () => {
     setIsRunning(false);
-    setTimer(mode === 'focus' ? focusMin * 60 : breakMin * 60);
+    setTimer(mode === 'focus' ? POMODORO_FOCUS_MIN * 60 : POMODORO_BREAK_MIN * 60);
   };
 
   const switchMode = (newMode: 'focus' | 'break') => {
     setIsRunning(false);
     setMode(newMode);
-    setTimer(newMode === 'focus' ? focusMin * 60 : breakMin * 60);
+    setTimer(newMode === 'focus' ? POMODORO_FOCUS_MIN * 60 : POMODORO_BREAK_MIN * 60);
   };
 
   const minutes = Math.floor(timer / 60);
   const seconds = timer % 60;
   const timeString = `${minutes}:${seconds.toString().padStart(2, '0')}`;
   const progress = mode === 'focus'
-    ? ((focusMin * 60 - timer) / (focusMin * 60)) * 100
-    : ((breakMin * 60 - timer) / (breakMin * 60)) * 100;
+    ? ((POMODORO_FOCUS_MIN * 60 - timer) / (POMODORO_FOCUS_MIN * 60)) * 100
+    : ((POMODORO_BREAK_MIN * 60 - timer) / (POMODORO_BREAK_MIN * 60)) * 100;
+  const isOwn = (senderId: string) => senderId === user?.id;
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
@@ -131,116 +222,155 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
         </div>
       </header>
 
-      <main className="flex-1 flex flex-col items-center justify-center p-4">
+      <main className="flex-1 px-4 py-4">
         {/* Timer card */}
-        <div className="w-full max-w-md bg-white rounded-3xl p-8 shadow-xl border border-slate-200">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-semibold text-slate-600 uppercase tracking-wider">
-              {mode === 'focus' ? 'Focus time' : 'Break time'}
-            </span>
-            <button
-              onClick={() => switchMode(mode === 'focus' ? 'break' : 'focus')}
-              className="text-xs text-brand-600 hover:underline"
-            >
-              Switch to {mode === 'focus' ? 'break' : 'focus'}
-            </button>
-          </div>
-
-          <div className="relative h-32 w-32 mx-auto mb-6">
-            <svg className="w-full h-full transform -rotate-90">
-              <circle
-                cx="70"
-                cy="70"
-                r="60"
-                stroke="e5e7eb"
-                strokeWidth="12"
-                fill="none"
-              />
-              <circle
-                cx="70"
-                cy="70"
-                r="60"
-                stroke={mode === 'focus' ? '#3b82f6' : '#10b981'}
-                strokeWidth="12"
-                strokeDasharray="377"
-                strokeDashoffset={`${377 * (1 - progress / 100)}`}
-                strokeLinecap="round"
-                fill="none"
-                className="transition-all duration-1000 ease-linear"
-              />
-            </svg>
-            <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-5xl font-mono font-bold text-slate-800">
-                {timeString}
+        <div className="max-w-md mx-auto mb-6">
+          <div className="bg-white rounded-3xl p-8 shadow-xl border border-slate-200">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-sm font-semibold text-slate-600 uppercase tracking-wider">
+                {mode === 'focus' ? 'Focus time' : 'Break time'}
               </span>
-              <span className="text-xs text-slate-500 mt-1 uppercase">
-                {isRunning ? 'Running' : 'Paused'}
+              <button
+                onClick={() => switchMode(mode === 'focus' ? 'break' : 'focus')}
+                className="text-xs text-brand-600 hover:underline"
+              >
+                Switch to {mode === 'focus' ? 'break' : 'focus'}
+              </button>
+            </div>
+
+            <div className="relative h-32 w-32 mx-auto mb-6">
+              <svg className="w-full h-full transform -rotate-90">
+                <circle
+                  cx="70"
+                  cy="70"
+                  r="60"
+                  stroke="e5e7eb"
+                  strokeWidth="12"
+                  fill="none"
+                />
+                <circle
+                  cx="70"
+                  cy="70"
+                  r="60"
+                  stroke={mode === 'focus' ? '#3b82f6' : '#10b981'}
+                  strokeWidth="12"
+                  strokeDasharray="377"
+                  strokeDashoffset={`${377 * (1 - progress / 100)}`}
+                  strokeLinecap="round"
+                  fill="none"
+                  className="transition-all duration-1000 ease-linear"
+                />
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center">
+                <span className="text-5xl font-mono font-bold text-slate-800">
+                  {timeString}
+                </span>
+                <span className="text-xs text-slate-500 mt-1 uppercase">
+                  {isRunning ? 'Running' : 'Paused'}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex gap-3">
+              <button
+                onClick={toggleTimer}
+                disabled={!startedBlock}
+                className={`flex-1 py-4 rounded-xl font-bold transition ${
+                  isRunning
+                    ? 'bg-red-600 text-white hover:bg-red-700'
+                    : 'bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-50'
+                }`}
+              >
+                {isRunning ? 'Pause' : startedBlock ? 'Resume' : 'Start focus'}
+              </button>
+              <button
+                onClick={resetTimer}
+                className="px-4 py-4 rounded-xl text-slate-600 hover:bg-slate-100"
+              >
+                Reset
+              </button>
+            </div>
+
+            <div className="mt-6 flex items-center justify-between">
+              <div className="text-sm text-slate-500">
+                {mode === 'focus' ? `${POMODORO_FOCUS_MIN} min` : `${POMODORO_BREAK_MIN} min`} Pomodoro
+              </div>
+              <span
+                className={`text-xs font-bold px-2 py-1 rounded ${
+                  startedBlock ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                {startedBlock ? 'Block active' : 'No block started'}
               </span>
             </div>
           </div>
+        </div>
 
-          <div className="flex gap-3">
-            <button
-              onClick={toggleTimer}
-              disabled={!startedBlock}
-              className={`flex-1 py-4 rounded-xl font-bold transition ${
-                isRunning
-                  ? 'bg-red-600 text-white hover:bg-red-700'
-                  : 'bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-50'
-              }`}
-            >
-              {isRunning ? 'Pause' : startedBlock ? 'Resume' : 'Start focus'}
-            </button>
-            <button
-              onClick={resetTimer}
-              className="px-4 py-4 rounded-xl text-slate-600 hover:bg-slate-100"
-            >
-              Reset
-            </button>
-          </div>
-
-          <div className="mt-6 flex items-center justify-between">
-            <div className="text-sm text-slate-500">
-              {mode === 'focus' ? `${focusMin} min` : `${breakMin} min`} Pomodoro
+        {/* Chat */}
+        <div className="max-w-3xl mx-auto">
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col h-[300px]">
+            <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <h3 className="font-semibold text-slate-900">Chat</h3>
+              {chatLoading ? (
+                <span className="text-xs text-slate-400">Loading…</span>
+              ) : null}
             </div>
-            <span
-              className={`text-xs font-bold px-2 py-1 rounded ${
-                startedBlock ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-500'
-              }`}
+            <div
+              ref={chatScrollRef}
+              className="flex-1 overflow-y-auto p-4 space-y-3"
             >
-              {startedBlock ? 'Block active' : 'No block started'}
-            </span>
+              {messages.length === 0 && !chatLoading && (
+                <div className="text-center text-slate-400 text-sm py-4">
+                  No messages yet. Start the conversation!
+                </div>
+              )}
+              {messages.map((m) => (
+                <div
+                  key={m.id}
+                  className={`flex ${isOwn(m.sender_id) ? 'justify-end' : 'justify-start'}`}
+                >
+                  <div
+                    className={`max-w-[80%] px-4 py-2 rounded-2xl ${
+                      isOwn(m.sender_id)
+                        ? 'bg-brand-600 text-white rounded-tr-none'
+                        : 'bg-slate-100 text-slate-900 rounded-tl-none'
+                    }`}
+                  >
+                    {!isOwn(m.sender_id) && (
+                      <span className="text-xs font-medium text-slate-500 block mb-1">
+                        {m.sender_name}
+                      </span>
+                    )}
+                    <p className="text-sm">{m.content}</p>
+                    <span className="text-[10px] opacity-60 block mt-1 text-right">
+                      {new Date(m.created_at).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="px-4 py-2 border-t border-slate-200 bg-slate-50 flex gap-2">
+              <input
+                value={inputValue}
+                onChange={(e) => setInputValue(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && sendMessage()}
+                placeholder="Type a message…"
+                className="flex-1 px-4 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-brand-500 outline-none text-sm"
+                disabled={!conversationId}
+              />
+              <button
+                onClick={sendMessage}
+                disabled={!inputValue.trim() || !conversationId}
+                className="px-4 py-2 rounded-xl bg-brand-600 text-white font-semibold hover:bg-brand-700 disabled:opacity-50"
+              >
+                Send
+              </button>
+            </div>
           </div>
         </div>
-
-        {/* Mode settings */}
-        <div className="mt-6 grid grid-cols-2 gap-4 w-full max-w-md">
-          <div className="bg-white p-4 rounded-xl border border-slate-200">
-            <label className="block text-xs font-semibold text-slate-500 mb-2">Focus (min)</label>
-            <input
-              type="number"
-              className="w-full text-center text-sm border border-slate-300 rounded-lg px-2 py-1 focus:ring-2 focus:ring-brand-500 outline-none"
-              value={focusMin}
-              onChange={(e) => setFocusMin(Number(e.target.value) || 25)}
-              min="1"
-            />
-          </div>
-          <div className="bg-white p-4 rounded-xl border border-slate-200">
-            <label className="block text-xs font-semibold text-slate-500 mb-2">Break (min)</label>
-            <input
-              type="number"
-              className="w-full text-center text-sm border border-slate-300 rounded-lg px-2 py-1 focus:ring-2 focus:ring-brand-500 outline-none"
-              value={breakMin}
-              onChange={(e) => setBreakMin(Number(e.target.value) || 5)}
-              min="1"
-            />
-          </div>
-        </div>
-
-        <p className="mt-4 text-xs text-slate-400 text-center max-w-md">
-          Focus blocks only count toward your accountability score when completed in full.
-          Exiting early counts as 0.
-        </p>
       </main>
 
       {/* Exit confirmation modal */}
