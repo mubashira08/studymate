@@ -74,6 +74,15 @@ export function MainPage() {
     fetchMyEvents();
   }, []);
 
+  // Auto-refresh pool & pending requests every 5s (MVP polling)
+  useEffect(() => {
+    const interval = setInterval(() => {
+      fetchPool();
+      fetchPending();
+    }, 5000);
+    return () => clearInterval(interval);
+  }, []);
+
   const fetchActive = async () => {
     try {
       const res = await apiRequest('/auth/me');
