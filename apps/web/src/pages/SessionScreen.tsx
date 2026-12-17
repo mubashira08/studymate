@@ -32,6 +32,13 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
   const [inputValue, setInputValue] = useState('');
   const [chatLoading, setChatLoading] = useState(true);
 
+  // Accountability score
+  const [myScore, setMyScore] = useState<{
+    score: number;
+    reliability: number;
+    focus_ratio: number;
+  } | null>(null);
+
   const timerRef = useRef<number | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
 
@@ -75,6 +82,21 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
         // ignore — conversation may not exist yet
       } finally {
         if (!cancelled) setChatLoading(false);
+      }
+
+      // Fetch accountability score
+      try {
+        const sres = await apiRequest('/score/me');
+        if (!cancelled && sres.ok) {
+          const sdata = await sres.json();
+          setMyScore({
+            score: sdata.score,
+            reliability: sdata.reliability,
+            focus_ratio: Number(sdata.focus_ratio),
+          });
+        }
+      } catch {
+        // ignore — score may not exist yet
       }
     })();
     return () => {
@@ -226,6 +248,37 @@ export function SessionScreen({ sessionId }: SessionScreenProps) {
       </header>
 
       <main className="flex-1 px-4 py-4">
+        {/* Score card */}
+        {myScore && (
+          <div className="max-w-md mx-auto mb-6">
+            <div
+              className={`bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex items-center justify-between ${
+                myScore.score >= 80
+                  ? 'bg-green-50 border-green-200'
+                  : myScore.score >= 60
+                    ? 'bg-amber-50 border-amber-200'
+                    : 'bg-red-50 border-red-200'
+              }`}
+            >
+              <div>
+                <p className="text-xs text-slate-500 uppercase tracking-wider mb-1">
+                  Your accountability score
+                </p>
+                <p className="text-2xl font-bold text-slate-900">
+                  {myScore.score}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-xs text-slate-400 mb-1">
+                  Reliability {myScore.reliability}
+                </p>
+                <p className="text-xs text-slate-400">
+                  Focus {Math.round(myScore.focus_ratio * 100)}%
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
         {/* Timer card */}
         <div className="max-w-md mx-auto mb-6">
           <div className="bg-white rounded-3xl p-8 shadow-xl border border-slate-200">
