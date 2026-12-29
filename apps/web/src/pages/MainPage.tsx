@@ -185,23 +185,33 @@ export function MainPage() {
         <div className="bg-white rounded-2xl p-6 shadow-sm mb-6 border border-slate-200">
           <div className="flex items-start justify-between mb-4">
             <h2 className="text-xl font-bold">Ready to study?</h2>
-            {myScore && (
-              <div
-                className={`text-right px-3 py-2 rounded-xl border ${
-                  myScore.score >= 80
-                    ? 'bg-green-50 border-green-200'
-                    : myScore.score >= 60
-                      ? 'bg-amber-50 border-amber-200'
-                      : 'bg-red-50 border-red-200'
-                }`}
-                title={`Reliability ${myScore.reliability} · Focus ${Math.round(myScore.focus_ratio * 100)}%`}
+            <div className="flex gap-2">
+              {myScore && (
+                <div
+                  className={`text-right px-3 py-2 rounded-xl border ${
+                    myScore.score >= 80
+                      ? 'bg-green-50 border-green-200'
+                      : myScore.score >= 60
+                        ? 'bg-amber-50 border-amber-200'
+                        : 'bg-red-50 border-red-200'
+                  }`}
+                  title={`Reliability ${myScore.reliability} · Focus ${Math.round(myScore.focus_ratio * 100)}%`}
+                >
+                  <span className="block text-2xl font-bold text-slate-900">{myScore.score}</span>
+                  <span className="block text-xs text-slate-500">
+                    Reliability {myScore.reliability} · Focus {Math.round(myScore.focus_ratio * 100)}%
+                  </span>
+                </div>
+              )}
+              <button
+                onClick={() => {
+                  window.location.href = '/conversations';
+                }}
+                className="px-4 py-2 rounded-lg bg-brand-600 text-white font-medium hover:bg-brand-700 transition"
               >
-                <span className="block text-2xl font-bold text-slate-900">{myScore.score}</span>
-                <span className="block text-xs text-slate-500">
-                  Reliability {myScore.reliability} · Focus {Math.round(myScore.focus_ratio * 100)}%
-                </span>
-              </div>
-            )}
+                Conversations
+              </button>
+            </div>
           </div>
           <ActiveSwitch isActive={isActive} onToggle={handleToggle} />
           {isActive && (

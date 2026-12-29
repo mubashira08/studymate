@@ -4,6 +4,7 @@ import { Login } from './pages/Login';
 import { Onboarding } from './pages/Onboarding';
 import { MainPage } from './pages/MainPage';
 import { SessionScreen } from './pages/SessionScreen';
+import { ConversationsList } from './pages/ConversationsList';
 
 export default function App() {
   const [path, setPath] = useState(() => window.location.pathname);
@@ -22,6 +23,8 @@ export default function App() {
         <Onboarding />
       ) : path.startsWith('/session/') ? (
         <SessionScreen sessionId={path.slice('/session/'.length)} />
+      ) : path === '/conversations' ? (
+        <ConversationsList />
       ) : (
         <MainPage />
       )}
