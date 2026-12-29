@@ -66,6 +66,7 @@ export function MainPage() {
     focus_ratio: number;
   } | null>(null);
   const [myEvents, setMyEvents] = useState<ScoreEvent[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
     fetchActive();
@@ -73,6 +74,7 @@ export function MainPage() {
     fetchPending();
     fetchMyScore();
     fetchMyEvents();
+    fetchConversations();
   }, []);
 
   // Auto-refresh pool & pending requests every 5s (MVP polling)
@@ -80,9 +82,25 @@ export function MainPage() {
     const interval = setInterval(() => {
       fetchPool();
       fetchPending();
+      fetchConversations();
     }, 5000);
     return () => clearInterval(interval);
   }, []);
+
+  const fetchConversations = async () => {
+    try {
+      const res = await apiRequest('/conversations');
+      if (!res.ok) return;
+      const data = await res.json();
+      const total = (data.conversations || []).reduce(
+        (sum: number, c: { unread_count: number }) => sum + c.unread_count,
+        0
+      );
+      setUnreadCount(total);
+    } catch {
+      // ignore
+    }
+  };
 
   const fetchActive = async () => {
     try {
@@ -174,9 +192,27 @@ export function MainPage() {
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/80 backdrop-blur">
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
           <span className="font-bold text-brand-600 tracking-tight">StudyMate</span>
-          <button onClick={logout} className="text-sm text-brand-600 hover:underline">
-            Logout
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => {
+                window.location.href = '/conversations';
+              }}
+              className={`relative p-2 text-slate-600 hover:text-brand-600 ${
+                unreadCount > 0 ? 'text-brand-600' : ''
+              }`}
+              title="Conversations"
+            >
+              <span className="text-xl">💬</span>
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex items-center justify-center min-w-5 h-5 rounded-full bg-red-500 text-white text-[10px] font-bold">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+            <button onClick={logout} className="text-sm text-brand-600 hover:underline">
+              Logout
+            </button>
+          </div>
         </div>
       </header>
 
