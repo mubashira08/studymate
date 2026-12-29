@@ -5,6 +5,7 @@ import { Onboarding } from './pages/Onboarding';
 import { MainPage } from './pages/MainPage';
 import { SessionScreen } from './pages/SessionScreen';
 import { ConversationsList } from './pages/ConversationsList';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 export default function App() {
   const [path, setPath] = useState(() => window.location.pathname);
@@ -17,17 +18,19 @@ export default function App() {
 
   return (
     <AuthProvider>
-      {path === '/login' ? (
-        <Login />
-      ) : path === '/onboarding' ? (
-        <Onboarding />
-      ) : path.startsWith('/session/') ? (
-        <SessionScreen sessionId={path.slice('/session/'.length)} />
-      ) : path === '/conversations' ? (
-        <ConversationsList />
-      ) : (
-        <MainPage />
-      )}
+      <ErrorBoundary>
+        {path === '/login' ? (
+          <Login />
+        ) : path === '/onboarding' ? (
+          <Onboarding />
+        ) : path.startsWith('/session/') ? (
+          <SessionScreen sessionId={path.slice('/session/'.length)} />
+        ) : path === '/conversations' ? (
+          <ConversationsList />
+        ) : (
+          <MainPage />
+        )}
+      </ErrorBoundary>
     </AuthProvider>
   );
 }
